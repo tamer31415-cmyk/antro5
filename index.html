@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>???</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #0a0a0a;
+            overflow: hidden;
+            font-family: 'Courier New', monospace;
+            color: white;
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        #canvas {
+            display: block;
+            background: #0a0a0a;
+        }
+
+        .controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            z-index: 100;
+        }
+
+        .color-btn {
+            width: 60px;
+            height: 60px;
+            border-radius: 50%;
+            border: 3px solid rgba(255, 255, 255, 0.3);
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-weight: bold;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.8);
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.2);
+        }
+
+        .color-btn:hover {
+            transform: scale(1.1);
+            box-shadow: 0 0 30px rgba(255, 255, 255, 0.4);
+        }
+
+        .color-btn:disabled {
+            opacity: 0.3;
+            cursor: not-allowed;
+            transform: scale(1);
+            box-shadow: none;
+        }
+
+        .red { background: linear-gradient(135deg, #ff0000, #cc0000); }
+        .yellow { background: linear-gradient(135deg, #ffff00, #cccc00); }
+        .blue { background: linear-gradient(135deg, #0000ff, #0000cc); }
+
+        .counter {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 15px;
+            border-radius: 10px;
+            font-size: 14px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        .glitch-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+
+        .glitch-text {
+            font-size: 48px;
+            font-weight: bold;
+            color: #ff6b6b;
+            text-shadow: 2px 2px 0 #4ecdc4, -2px -2px 0 #45b7d1;
+            animation: glitch 0.3s infinite;
+        }
+
+        @keyframes glitch {
+            0% { transform: translate(0) skew(0deg); }
+            20% { transform: translate(-3px, 1px) skew(1deg); }
+            40% { transform: translate(2px, -1px) skew(-1deg); }
+            60% { transform: translate(-1px, 2px) skew(2deg); }
+            80% { transform: translate(1px, -2px) skew(-2deg); }
+            100% { transform: translate(0) skew(0deg); }
+        }
+
+        .fade-out {
+            animation: fadeOut 0.5s forwards;
+        }
+
+        @keyframes fadeOut {
+            to {
+                opacity: 0;
+                transform: scale(0.1);
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="canvas"></canvas>
+        
+        <div class="controls">
+            <div class="color-btn red" onclick="spawnCircle('red')" id="redBtn">ROJO</div>
+            <div class="color-btn yellow" onclick="spawnCircle('yellow')" id="yellowBtn">AMARILLO</div>
+            <div class="color-btn blue" onclick="spawnCircle('blue')" id="blueBtn">AZUL</div>
+        </div>
+
+        <div class="counter" id="counter">Grises: 0/30</div>
+    </div>
+
+    <div class="glitch-container" id="glitchContainer">
+        <div class="glitch-text">contraseña: farmacopoder</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const glitchContainer = document.getElementById('glitchContainer');
+        const counter = document.getElementById('counter');
+
+        // Configuración
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        // Variables del juego
+        const shapes = [];
+        let grayCount = 0;
+        let buttonsLocked = false;
+        let animationId;
+
+        // Sistema de mezclas CORREGIDO
+        const colorMixes = {
+            'red-yellow': { color: '#ff9900', name: 'naranja' },
+            'red-blue': { color: '#9900ff', name: 'morado' },
+            'blue-yellow': { color: '#00ff99', name: 'verde' }
+        };
+
+        // Clase base para todas las formas
+        class Shape {
+            constructor(x, y, type, color = null) {
+                this.x = x;
+                this.y = y;
+                this.type = type; // 'circle', 'square', 'star'
+                this.color = color;
+                this.radius = type === 'star' ? 15 : 20;
+                this.vx = (Math.random() - 0.5) * 3;
+                this.vy = (Math.random() - 0.5) * 3;
+                this.fading = false;
+                this.opacity = 1;
+                this.justBounced = false;
+                
+                if (type === 'square') {
+                    this.width = this.radius * 1.8;
+                    this.height = this.radius * 1.8;
+                }
+            }
+
+            draw() {
+                if (this.fading) return;
+                
+                ctx.save();
+                ctx.globalAlpha = this.opacity;
+                
+                if (this.type === 'circle') {
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = this.color;
+                    ctx.fill();
+                    if (this.color === '#ffffff') {
+                        ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+                        ctx.lineWidth = 2;
+                        ctx.stroke();
+                    }
+                } 
+                else if (this.type === 'square') {
+                    ctx.fillStyle = this.color;
+                    ctx.fillRect(this.x - this.width/2, this.y - this.height/2, this.width, this.height);
+                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(this.x - this.width/2, this.y - this.height/2, this.width, this.height);
+                }
+                else if (this.type === 'star') {
+                    ctx.fillStyle = this.color;
+                    ctx.beginPath();
+                    const spikes = 5;
+                    const outerRadius = this.radius;
+                    const innerRadius = this.radius * 0.4;
+                    
+                    for (let i = 0; i < spikes * 2; i++) {
+                        const radius = i % 2 === 0 ? outerRadius : innerRadius;
+                        const angle = (i * Math.PI) / spikes;
+                        const x = this.x + Math.cos(angle) * radius;
+                        const y = this.y + Math.sin(angle) * radius;
+                        
+                        if (i === 0) ctx.moveTo(x, y);
+                        else ctx.lineTo(x, y);
+                    }
+                    ctx.closePath();
+                    ctx.fill();
+                }
+
+                ctx.restore();
+            }
+
+            update() {
+                if (this.fading) {
+                    this.opacity -= 0.02;
+                    if (this.opacity <= 0) return false;
+                }
+
+                // Resetear flag de rebote
+                this.justBounced = false;
+
+                // Rebotes en bordes y generar grises
+                if (this.type === 'circle' || this.type === 'star') {
+                    if (this.x - this.radius <= 0 || this.x + this.radius >= canvas.width) {
+                        this.vx = -this.vx;
+                        this.justBounced = true;
+                        if ((this.type === 'star' || this.type === 'square') && Math.random() < 0.6) {
+                            createGrayCircle(this.x, this.y);
+                        }
+                    }
+                    if (this.y - this.radius <= 0 || this.y + this.radius >= canvas.height) {
+                        this.vy = -this.vy;
+                        this.justBounced = true;
+                        if ((this.type === 'star' || this.type === 'square') && Math.random() < 0.6) {
+                            createGrayCircle(this.x, this.y);
+                        }
+                    }
+                } else if (this.type === 'square') {
+                    if (this.x - this.width/2 <= 0 || this.x + this.width/2 >= canvas.width) {
+                        this.vx = -this.vx;
+                        this.justBounced = true;
+                        if (Math.random() < 0.6) {
+                            createGrayCircle(this.x, this.y);
+                        }
+                    }
+                    if (this.y - this.height/2 <= 0 || this.y + this.height/2 >= canvas.height) {
+                        this.vy = -this.vy;
+                        this.justBounced = true;
+                        if (Math.random() < 0.6) {
+                            createGrayCircle(this.x, this.y);
+                        }
+                    }
+                }
+
+                this.x += this.vx;
+                this.y += this.vy;
+
+                this.draw();
+                return true;
+            }
+
+            fadeOut() {
+                this.fading = true;
+            }
+        }
+
+        // Generar círculo inicial blanco
+        function createInitialWhiteCircle() {
+            const x = canvas.width / 2;
+            const y = canvas.height / 2;
+            shapes.push(new Shape(x, y, 'circle', '#ffffff'));
+        }
+
+        // Spawnear círculo desde botón
+        function spawnCircle(color) {
+            if (buttonsLocked) return;
+
+            const x = 100;
+            const y = canvas.height / 2;
+            const colorHex = color === 'red' ? '#ff0000' : 
+                           color === 'yellow' ? '#ffff00' : '#0000ff';
+            
+            shapes.push(new Shape(x, y, 'circle', colorHex));
+        }
+
+        // Verificar colisiones entre formas
+        function checkCollisions() {
+            for (let i = 0; i < shapes.length; i++) {
+                for (let j = i + 1; j < shapes.length; j++) {
+                    const shapeA = shapes[i];
+                    const shapeB = shapes[j];
+
+                    if (areColliding(shapeA, shapeB)) {
+                        handleCollision(shapeA, shapeB);
+                    }
+                }
+            }
+        }
+
+        function areColliding(a, b) {
+            if (a.type === 'circle' && b.type === 'circle') {
+                const dx = a.x - b.x;
+                const dy = a.y - b.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                return distance < a.radius + b.radius;
+            }
+            
+            return false;
+        }
+
+        function handleCollision(a, b) {
+            // Solo procesar colisiones entre círculos de colores (no blancos, no grises)
+            if (a.type === 'circle' && b.type === 'circle' && 
+                a.color !== '#ffffff' && b.color !== '#ffffff' && 
+                a.color !== '#666666' && b.color !== '#666666' && 
+                a.color !== b.color) {
+                
+                // Crear clave de combinación CORREGIDA
+                const colors = [a.color, b.color];
+                let colorCombo;
+                
+                if ((colors.includes('#ff0000') && colors.includes('#ffff00'))) {
+                    colorCombo = 'red-yellow';
+                } else if ((colors.includes('#ff0000') && colors.includes('#0000ff'))) {
+                    colorCombo = 'red-blue';
+                } else if ((colors.includes('#0000ff') && colors.includes('#ffff00'))) {
+                    colorCombo = 'blue-yellow';
+                }
+
+                console.log('Colisión detectada:', colors, 'Combinación:', colorCombo);
+                
+                if (colorCombo && colorMixes[colorCombo] && Math.random() < 0.3) {
+                    const newColor = colorMixes[colorCombo];
+                    shapes.push(new Shape(
+                        (a.x + b.x) / 2,
+                        (a.y + b.y) / 2,
+                        'circle',
+                        newColor.color
+                    ));
+                    console.log('¡Nuevo color generado:', newColor.name, '!');
+                }
+            }
+
+            // Colisión color primario con blanco -> cuadrado blanco
+            if (a.type === 'circle' && b.type === 'circle') {
+                if ((a.color === '#ffffff' && isPrimaryColor(b.color)) ||
+                    (b.color === '#ffffff' && isPrimaryColor(a.color))) {
+                    if (Math.random() < 0.15) {
+                        shapes.push(new Shape(
+                            (a.x + b.x) / 2,
+                            (a.y + b.y) / 2,
+                            'square',
+                            '#ffffff'
+                        ));
+                    }
+                }
+            }
+
+            // Colisión blanco con color secundario -> estrella
+            if (a.type === 'circle' && b.type === 'circle') {
+                if ((a.color === '#ffffff' && isSecondaryColor(b.color)) ||
+                    (b.color === '#ffffff' && isSecondaryColor(a.color))) {
+                    if (Math.random() < 0.1) {
+                        shapes.push(new Shape(
+                            (a.x + b.x) / 2,
+                            (a.y + b.y) / 2,
+                            'star',
+                            '#ffffff'
+                        ));
+                    }
+                }
+            }
+        }
+
+        function createGrayCircle(x, y) {
+            const grayCircle = new Shape(x, y, 'circle', '#666666');
+            shapes.push(grayCircle);
+            grayCount++;
+            counter.textContent = `Grises: ${grayCount}/30`;
+            
+            if (grayCount >= 30 && !buttonsLocked) {
+                triggerFadeOut();
+            }
+        }
+
+        function isPrimaryColor(color) {
+            return color === '#ff0000' || color === '#ffff00' || color === '#0000ff';
+        }
+
+        function isSecondaryColor(color) {
+            return color === '#ff9900' || color === '#9900ff' || color === '#00ff99';
+        }
+
+        function triggerFadeOut() {
+            buttonsLocked = true;
+            document.getElementById('redBtn').disabled = true;
+            document.getElementById('yellowBtn').disabled = true;
+            document.getElementById('blueBtn').disabled = true;
+
+            // Iniciar fade out de todas las formas
+            shapes.forEach(shape => {
+                shape.fadeOut();
+            });
+
+            // Esperar a que todas desaparezcan
+            setTimeout(showFinalMessage, 2000);
+        }
+
+        function showFinalMessage() {
+            cancelAnimationFrame(animationId);
+            glitchContainer.style.display = 'flex';
+        }
+
+        // Animación principal
+        function animate() {
+            ctx.fillStyle = 'rgba(10, 10, 10, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            checkCollisions();
+
+            // Actualizar y filtrar formas que aún son visibles
+            for (let i = shapes.length - 1; i >= 0; i--) {
+                if (!shapes[i].update()) {
+                    shapes.splice(i, 1);
+                }
+            }
+
+            animationId = requestAnimationFrame(animate);
+        }
+
+        // Redimensionar
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+
+        // Iniciar juego
+        createInitialWhiteCircle();
+        animate();
+    </script>
+</body>
+</html>
